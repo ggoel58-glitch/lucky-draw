@@ -108,7 +108,7 @@ const $=id=>document.getElementById(id);
 const SPIN_MS=16000;
 const SEG=[['#e63946','#a4161a'],['#f6c445','#d99a00'],['#2a9d8f','#14665d'],['#3a86ff','#1b4fbf'],['#ff7b00','#c24d00'],['#8338ec','#5014a8'],['#06a77d','#03714f'],['#ff006e','#b00050']];
 const LIGHT=new Set([1]);
-let data=null,names=[],winIdx=-1,spinAt=0,soundOn=false,shown=false,lastSeg=-1,actx=null,D=300,dpr=1,wheelImg=null;
+let data=null,draws=[],cur=null,names=[],winIdx=-1,spinAt=0,soundOn=false,shown=false,lastSeg=-1,actx=null,D=300,dpr=1,wheelImg=null;
 const cv=$('cv'),ctx=cv.getContext('2d');
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -170,10 +170,10 @@ const ease=t=>1-Math.pow(1-t,4);
 const fmt=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
 
 function loop(){
-  const now=Date.now();
+  const now=Date.now();if(draws.length>1)pick();
   if(!data||!names.length){frame((now/12000)%(Math.PI*2),now);requestAnimationFrame(loop);return}
   if(now<spinAt){
-    $('status').textContent=`${data.date} · draw starts in`;$('big').textContent=fmt(Math.ceil((spinAt-now)/1000));
+    $('status').textContent=`${data.date} draw starts in`;$('big').textContent=fmt(Math.ceil((spinAt-now)/1000));
     frame((now/9000)%(Math.PI*2),now);
   }else{
     const t=Math.min(1,(now-spinAt)/SPIN_MS),rot=finalRot()*ease(t);frame(rot,now);
@@ -211,18 +211,24 @@ async function load(){
   try{
     const r=await fetch('data.json?t='+Date.now(),{cache:'no-store'});data=await r.json();
     const today=new Date().toLocaleDateString('en-GB',{timeZone:'Asia/Kolkata'});
-    if(data.date!==today||!data.names||!data.names.length){
-      names=[];render();buildWheel();
+    draws=(data.draws||[]).filter(d=>d.names&&d.names.length&&new Date(Date.parse(d.spinAt)).toLocaleDateString('en-GB',{timeZone:'Asia/Kolkata'})===today);
+    if(!draws.length){
+      cur=null;names=[];render();buildWheel();
       $('status').textContent=data.note||'Today\'s draw has not been set up yet';$('big').textContent='12:00';
       $('meta').textContent='Draws run Tuesday to Friday at 12:00 noon (IST). This page updates by itself.';
       setTimeout(load,60000);return;
     }
-    const changed=JSON.stringify(names)!==JSON.stringify(data.names);
-    names=data.names;winIdx=decodeW(data.w,data.date);spinAt=Date.parse(data.spinAt);
-    $('meta').textContent=`${names.length} participants · registrations: ${data.range||''}`;
-    if(changed){render();buildWheel()}
-    if(Date.now()<spinAt-90000)setTimeout(load,60000);
+    pick();
+    if(Date.now()<Date.parse(draws[0].spinAt)-90000)setTimeout(load,60000);
   }catch(e){$('status').textContent='Could not load — please refresh';setTimeout(load,30000)}
+}
+function pick(){
+  const now=Date.now();let d=draws.find(x=>now<Date.parse(x.spinAt)+SPIN_MS+25000)||draws[draws.length-1];
+  if(d===cur)return;cur=d;
+  names=d.names;winIdx=decodeW(d.w,d.date);spinAt=Date.parse(d.spinAt);shown=false;lastSeg=-1;$('win').classList.remove('on');
+  data.date=d.date;
+  $('meta').textContent=(draws.length>1?`Draw ${draws.indexOf(d)+1} of ${draws.length} · `:'')+`${names.length} participants · registrations: ${d.range||''}`;
+  render();buildWheel();
 }
 addEventListener("resize",size);
 document.fonts&&document.fonts.ready.then(()=>buildWheel());
